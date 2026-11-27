@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient, createAdminClient } from "@/lib/supabase/server";
-import { assignUserToCohort } from "@/lib/cohorts";
+import { createClient } from "@/lib/supabase/server";
 
 // Onboarding progress for the current user. Backed by the onboarding_progress
 // table (one row per user, RLS-scoped to auth.uid()). The cookie-based server
@@ -106,18 +105,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  // When onboarding completes, make sure the user is in a cohort. Runs
-  // server-side with a service-role client so it can read every cohort and
-  // insert the membership regardless of RLS. assignUserToCohort is idempotent
-  // (no-ops if the user already has a cohort), so re-posting completed:true is
-  // safe. Best-effort — never fail the completion write over a transient error.
-  if (body.completed === true) {
-    try {
-      await assignUserToCohort(createAdminClient(), user.id);
-    } catch (e) {
-      console.error("cohort auto-assign failed on onboarding complete:", e);
-    }
-  }
+  // Onboarding is retired, and room placement doesn't happen here any more:
+  // members are seated on approval (lib/admin/approve.ts) and by the app
+  // layout's safety net, both through assign_user_to_cohort.
 
   return NextResponse.json(data);
 }

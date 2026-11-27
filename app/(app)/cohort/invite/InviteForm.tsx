@@ -29,20 +29,25 @@ export default function InviteForm({
     setBusy(true);
     setErr(null);
     setLink(null);
-    // Direct cohort link — anyone signed in who follows it gets joined to this
-    // cohort. We still record an invite row for tracking/email use.
+    // The link carries the invite's own token. It's redeemed on the server
+    // (/invite/<token>): once, before it expires, and only if the room has a
+    // free seat and the person is an approved member without a room.
     const supabase = createClient();
-    const { error } = await supabase.from("cohort_invites").insert({
-      cohort_id: cohortId,
-      inviter_id: userId,
-      email: opts.withEmail ? email.trim() : null,
-    });
+    const { data, error } = await supabase
+      .from("cohort_invites")
+      .insert({
+        cohort_id: cohortId,
+        inviter_id: userId,
+        email: opts.withEmail ? email.trim() : null,
+      })
+      .select("token")
+      .single();
     setBusy(false);
-    if (error) {
-      setErr(error.message ?? "failed");
+    if (error || !data?.token) {
+      setErr(error?.message ?? "Couldn't create the invite.");
       return;
     }
-    setLink(`${origin}/join/cohort/${cohortId}`);
+    setLink(`${origin}/invite/${data.token}`);
   }
 
   async function copy() {
@@ -57,7 +62,7 @@ export default function InviteForm({
   return (
     <div className={`${ui.tile} space-y-4`} style={{ padding: 24 }}>
       <div>
-        <label>cohort</label>
+        <label>room</label>
         <select value={cohortId} onChange={(e) => setCohortId(e.target.value)}>
           {cohorts.map((c) => (
             <option key={c.id} value={c.id}>{c.name}</option>
@@ -101,7 +106,7 @@ export default function InviteForm({
       {link && (
         <div className="pt-4 space-y-2 border-t" style={{ borderColor: "var(--border-default)" }}>
           <p style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-            Invite link. Share it with the person you&apos;re inviting.
+            Invite link. It works once and expires in 14 days.
           </p>
           <div className="flex gap-2">
             <input value={link} readOnly className="flex-1" />

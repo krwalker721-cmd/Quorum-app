@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { createClient, createAdminClient } from "@/lib/supabase/server";
+import { removeUserFromCohort } from "@/lib/cohorts";
 
-export async function POST(req: Request) {
+// Leave your room. Used by the room's Leave button and by Settings. Leaving is
+// recorded (profiles.cohort_opt_out), so the sign-in safety net doesn't seat
+// them again; only an admin can. Members are in one room at most, so there's
+// nothing to choose.
+export async function POST() {
   const supabase = await createClient();
   const {
     data: { user },
@@ -10,29 +15,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json().catch(() => ({}));
-  const cohortId: string | undefined = body?.cohort_id;
-
-  const admin = createAdminClient();
-
-  // Leaving is a full, permanent removal — delete the membership row and stop.
-  // No reassignment: the user immediately loses access to that cohort's posts,
-  // messages, and room (enforced by RLS on the now-missing membership).
-  if (cohortId) {
-    const { error } = await admin
-      .from("cohort_members")
-      .delete()
-      .eq("user_id", user.id)
-      .eq("cohort_id", cohortId);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  } else {
-    // No explicit cohort — remove from all of them.
-    const { error } = await admin
-      .from("cohort_members")
-      .delete()
-      .eq("user_id", user.id);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-
+  const result = await removeUserFromCohort(createAdminClient(), user.id, "left");
+  if (!result.ok) return NextResponse.json({ error: "Couldn't leave your room. Try again." }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

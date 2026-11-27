@@ -83,10 +83,10 @@ export default function CohortSelectionScreen({
         className={ui.titleGradient}
         style={{ fontSize: 23, fontWeight: 600, letterSpacing: "-0.025em", lineHeight: 1.15 }}
       >
-        Your cohorts
+        All rooms
       </h1>
       <p className="text-text-secondary mt-2" style={{ fontSize: 13 }}>
-        You&apos;re in {cohorts.length} cohorts. Pick a room to enter.
+        {cohorts.length} {cohorts.length === 1 ? "room" : "rooms"}. You can read any of them without taking a seat.
       </p>
 
       {error === "not_member" && (

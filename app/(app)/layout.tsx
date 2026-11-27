@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient, createAdminClient } from "@/lib/supabase/server";
 import { assignUserToCohort } from "@/lib/cohorts";
-import { enforceLapse, isEligibleForCohortPlacement } from "@/lib/lapse";
+import { enforceLapse } from "@/lib/lapse";
 import { resolveEntitlement } from "@/lib/entitlements";
 import { isWaitlistOn } from "@/lib/platform";
 import { approveUser } from "@/lib/admin/approve";
@@ -55,7 +55,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("id, full_name, stage, status, tier, username")
+    .select("id, full_name, stage, status, tier, username, is_admin, cohort_opt_out")
     .eq("id", user.id)
     .single();
 
@@ -140,21 +140,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     cohortIdForDots = (membership?.cohort_id as string | null) ?? null;
   } catch {}
 
-  // Safety net: an onboarding-complete user who somehow has no cohort (completed
-  // before auto-assign shipped, or a transient failure during the completion
-  // write) gets placed on their next sign-in. Reuses the membership lookup above
-  // so there's no extra query in the common case; assignUserToCohort is
-  // idempotent and needs a service-role client to read every cohort. Best-effort.
-  // NOTE: gated on placement eligibility. A seat released for non-payment must
-  // not be handed straight back by this safety net on the very next page load.
-  if (!cohortIdForDots) {
-    try {
-      if (await isEligibleForCohortPlacement(user.id)) {
-        cohortIdForDots = await assignUserToCohort(createAdminClient(), user.id);
-      }
-    } catch (e) {
-      console.error("cohort auto-assign failed on sign-in:", e);
-    }
+  // Safety net: an approved member with no room (a placement that failed at
+  // approval, or one approved before rooms existed) is seated on their next
+  // visit. Only when it can matter: approved, not an admin, not someone who
+  // left or was removed, and not already seated. Eligibility (a seat released
+  // for non-payment) is checked inside assign_user_to_cohort. A failure is
+  // logged there and they stay unassigned; it never blocks the page.
+  if (
+    !cohortIdForDots &&
+    status === "approved" &&
+    !profile?.is_admin &&
+    !profile?.cohort_opt_out
+  ) {
+    const seat = await assignUserToCohort(createAdminClient(), user.id);
+    if (seat.ok) cohortIdForDots = seat.cohortId;
   }
 
   // Countdowns switched on for the app (admin → countdowns). Best-effort.

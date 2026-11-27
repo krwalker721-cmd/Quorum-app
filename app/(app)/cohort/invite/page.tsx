@@ -41,15 +41,15 @@ export default async function InvitePage() {
           className={ui.titleGradient}
           style={{ fontSize: 23, fontWeight: 600, letterSpacing: "-0.025em", lineHeight: 1.15 }}
         >
-          Invite to a cohort
+          Invite to your room
         </h1>
         <p className="text-text-secondary mt-2" style={{ fontSize: 13, lineHeight: 1.6 }}>
-          Create an invite link to share. You can only invite people to cohorts you belong to.
+          Create an invite link to share with a founder you trust. It seats them in your room if there&apos;s a free seat.
         </p>
 
         {cohorts.length === 0 ? (
           <p className="text-text-secondary mt-6" style={{ fontSize: 13 }}>
-            You&apos;re not in any cohorts yet. Create one, or join one from{" "}
+            You&apos;re not in a room yet. Browse open rooms from{" "}
             <Link className="text-amber hover:underline" href="/cohort/browse">
               Browse
             </Link>

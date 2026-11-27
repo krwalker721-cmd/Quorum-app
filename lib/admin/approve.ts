@@ -40,14 +40,25 @@ export async function approveUser(
 
   // Approving again would restart the trial clock (initializeUserSubscription
   // upserts a fresh trial_ends_at), which is easy to do by accident from a
-  // bulk selection. A suspended member comes back through "unsuspend" instead,
-  // which keeps their trial.
+  // bulk selection or a double click. A suspended member comes back through
+  // "unsuspend" instead, which keeps their trial.
   if (current.status === "approved" || current.status === "suspended") {
     return { id, result: "skipped", reason: `already ${current.status}` };
   }
 
-  const { error } = await admin.from("profiles").update({ status: "approved" }).eq("id", id);
+  // The flip itself is the gate: one conditional update, pending -> approved.
+  // Two approvals racing both get past the read above, but only one of them
+  // changes a row; the other stops here, so the trial is set up once.
+  const { data: flipped, error } = await admin
+    .from("profiles")
+    .update({ status: "approved" })
+    .eq("id", id)
+    .eq("status", "pending")
+    .select("id");
   if (error) return { id, result: "failed", reason: error.message };
+  if (!flipped || flipped.length === 0) {
+    return { id, result: "skipped", reason: "already approved by another request" };
+  }
 
   // Start the trial: the longer referred trial and the 48h free-month window
   // when the member arrived through a referral link. Best-effort.
@@ -65,15 +76,14 @@ export async function approveUser(
     console.error("[approve] referral code / login event setup failed:", id, e);
   }
 
-  // A cohort failure doesn't undo the approval — the app layout also assigns a
-  // cohort on the member's first visit.
+  // Seat them in a room. Admins never take a seat. A failure doesn't undo the
+  // approval: it's logged, they stay unassigned, and the app layout's safety
+  // net tries again on their next visit.
   let cohortId: string | null = null;
   let cohortWarning: string | null = null;
-  try {
-    cohortId = await assignUserToCohort(admin, id);
-  } catch (e) {
-    cohortWarning = e instanceof Error ? e.message : "cohort assignment failed";
-  }
+  const seat = await assignUserToCohort(admin, id);
+  if (seat.ok) cohortId = seat.cohortId;
+  else if (seat.reason !== "admin") cohortWarning = seat.error ?? seat.reason;
 
   // Tell them they're in. Every approval path runs through here, so single,
   // bulk, and a released group all send it. Best-effort: a failed email never

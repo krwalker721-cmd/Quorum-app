@@ -31,18 +31,25 @@ export default function InviteModal({
     setBusy(true);
     setErr(null);
     setLink(null);
+    // The link carries the invite's own token. It's redeemed on the server
+    // (/invite/<token>): once, before it expires, and only if the room has a
+    // free seat and the person is an approved member without a room.
     const supabase = createClient();
-    const { error } = await supabase.from("cohort_invites").insert({
-      cohort_id: cohortId,
-      inviter_id: userId,
-      email: opts.withEmail ? email.trim() : null,
-    });
+    const { data, error } = await supabase
+      .from("cohort_invites")
+      .insert({
+        cohort_id: cohortId,
+        inviter_id: userId,
+        email: opts.withEmail ? email.trim() : null,
+      })
+      .select("token")
+      .single();
     setBusy(false);
-    if (error) {
-      setErr(error.message ?? "Couldn't create the invite.");
+    if (error || !data?.token) {
+      setErr(error?.message ?? "Couldn't create the invite.");
       return;
     }
-    setLink(`${origin}/join/cohort/${cohortId}`);
+    setLink(`${origin}/invite/${data.token}`);
   }
 
   async function copy() {
@@ -67,7 +74,7 @@ export default function InviteModal({
       >
         <div className="modal-shell-head">
           <div className="min-w-0">
-            <p className="modal-kicker">Cohort</p>
+            <p className="modal-kicker">Room</p>
             <h2 className="modal-title">Invite a founder</h2>
             <p className="modal-subtitle">
               Cohorts work because everyone was vouched for. Invite someone you&apos;d trust with
@@ -82,15 +89,15 @@ export default function InviteModal({
         <div className="modal-shell-body">
           {cohorts.length === 0 ? (
             <p style={{ fontSize: 13, color: "var(--text-secondary)" }}>
-              You&apos;re not in a cohort yet.{" "}
-              <Link href="/cohort/create" style={{ color: "#f8c56a" }} className="hover:underline">
-                Create one →
+              You&apos;re not in a room yet.{" "}
+              <Link href="/cohort/browse" style={{ color: "#f8c56a" }} className="hover:underline">
+                Browse rooms →
               </Link>
             </p>
           ) : (
             <>
               <div>
-                <label htmlFor="invite-cohort">Cohort</label>
+                <label htmlFor="invite-cohort">Room</label>
                 <select id="invite-cohort" value={cohortId} onChange={(e) => setCohortId(e.target.value)}>
                   {cohorts.map((c) => (
                     <option key={c.id} value={c.id}>

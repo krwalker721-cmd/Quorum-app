@@ -44,39 +44,34 @@ export default async function CohortRoomPage(
   } = await supabase.auth.getUser();
   if (!user) return null;
 
-  // Membership guard — accessing a cohort you don't belong to bounces you back
-  // to the selection screen with an error.
-  const { data: membership } = await supabase
-    .from("cohort_members")
-    .select("cohort_id, is_creator")
-    .eq("user_id", user.id)
-    .eq("cohort_id", cohortId)
-    .maybeSingle();
-  if (!membership) redirect("/cohort?error=not_member");
-  const isCreator = (membership as any).is_creator === true;
-
   const { data: profile } = await supabase
     .from("profiles")
-    .select("tier")
+    .select("tier, is_admin")
     .eq("id", user.id)
     .single();
+  // Admins read every room without holding a seat (read policies in 038).
+  const adminView = profile?.is_admin === true;
 
-  // All of my cohorts — only used to decide whether to show the breadcrumb.
-  const { data: myMemberships } = await supabase
-    .from("cohort_members")
-    .select("cohort_id")
-    .eq("user_id", user.id);
-  const myCohortCount = (myMemberships ?? []).filter(
-    (m: any) => !!m.cohort_id,
-  ).length;
+  // Membership guard — accessing a room you don't belong to bounces you back
+  // with an error. Admins skip it.
+  if (!adminView) {
+    const { data: membership } = await supabase
+      .from("cohort_members")
+      .select("cohort_id")
+      .eq("user_id", user.id)
+      .eq("cohort_id", cohortId)
+      .maybeSingle();
+    if (!membership) redirect("/cohort?error=not_member");
+  }
 
   // This cohort.
   const { data: cohort } = await supabase
     .from("cohorts")
     .select("id, name")
     .eq("id", cohortId)
-    .single();
-  const roomName = cohort?.name ?? "the cohort";
+    .maybeSingle();
+  if (!cohort) redirect("/cohort?error=not_member");
+  const roomName = cohort.name ?? "the room";
 
   // Members of THIS cohort only.
   const { data: memberRows } = await supabase
@@ -181,9 +176,9 @@ export default async function CohortRoomPage(
         posts={posts as any}
         roomName={roomName}
         myCohorts={[{ id: cohortId, name: roomName }]}
-        showBreadcrumb={myCohortCount > 1}
+        showBreadcrumb={adminView}
         rosterFlags={rosterFlags}
-        isCreator={isCreator}
+        adminView={adminView}
         myStats={myStats}
       />
     </>

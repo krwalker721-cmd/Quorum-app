@@ -110,7 +110,7 @@ export default function CohortRoomClient({
   myCohorts,
   showBreadcrumb = false,
   rosterFlags,
-  isCreator = false,
+  adminView = false,
   myStats,
 }: {
   currentUserId: string;
@@ -122,7 +122,8 @@ export default function CohortRoomClient({
   myCohorts: { id: string; name: string }[];
   showBreadcrumb?: boolean;
   rosterFlags: Record<string, RosterFlags>;
-  isCreator?: boolean;
+  /** An admin reading a room they hold no seat in: read only. */
+  adminView?: boolean;
   myStats: MemberRoomStats;
 }) {
   const router = useRouter();
@@ -284,27 +285,6 @@ export default function CohortRoomClient({
     };
   }, [supabase, cohortId, currentUserId, router]);
 
-  async function kickMember(target: Member) {
-    if (
-      !window.confirm(
-        `remove ${target.full_name?.toLowerCase() ?? "this member"} from this cohort? they will be reassigned to another cohort.`,
-      )
-    ) {
-      return;
-    }
-    const res = await fetch("/api/cohort/kick", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cohort_id: cohortId, user_id: target.id }),
-    });
-    if (res.ok) {
-      setMembers((prev) => prev.filter((m) => m.id !== target.id));
-    } else {
-      const j = await res.json().catch(() => ({}));
-      window.alert(j?.error ?? "could not remove member");
-    }
-  }
-
   // Chronological order for the chat floor (oldest → newest).
   const chronological = useMemo(
     () =>
@@ -381,7 +361,7 @@ export default function CohortRoomClient({
           style={{ height: "var(--subnav-h, 40px)", borderColor: "var(--border-default)" }}
         >
           <Link href="/cohort" className={ui.tileLink}>
-            ← All cohorts
+            ← All rooms
           </Link>
         </div>
       )}
@@ -461,37 +441,22 @@ export default function CohortRoomClient({
                       )}
                     </div>
                   </div>
-                  {isCreator && m.id !== currentUserId && (
-                    <button
-                      onClick={() => kickMember(m)}
-                      title={`remove ${m.full_name?.toLowerCase() ?? "member"}`}
-                      aria-label="remove member"
-                      className="font-mono text-[0.75rem] px-1 text-text-faint opacity-0 group-hover/roster:opacity-100 hover:text-red-400 transition-all"
-                    >
-                      ✕
-                    </button>
-                  )}
                 </div>
               );
             })}
           </div>
+          {!adminView && (
           <div
             className="border-t px-3 py-3 space-y-2"
             style={{ borderColor: "var(--border)" }}
           >
             <button onClick={() => setInviteOpen(true)} className={`${ui.primaryBtn} w-full`}>
-              Invite to cohort
+              Invite to room
             </button>
-            <Link
-              href="/cohort/browse"
-              className={`${ui.ghostBtn} block w-full text-center`}
-              style={{ padding: "7px 14px" }}
-            >
-              Find a cohort
-            </Link>
           </div>
+          )}
           <FounderAgreements />
-          {myCohorts[0]?.id && (
+          {!adminView && myCohorts[0]?.id && (
             <div className="px-3 pb-3">
               <LeaveCohortButton cohortId={myCohorts[0].id} />
             </div>
@@ -603,9 +568,13 @@ export default function CohortRoomClient({
           <section data-tour-id="cohort-floor" className="flex-1 px-6 py-5 discussion-floor">
             <div className="flex items-center justify-between mb-2">
               <p className={ui.label}>Discussion</p>
-              <button onClick={() => setPostOpen(true)} className={ui.primaryBtn}>
-                + Post to room
-              </button>
+              {adminView ? (
+                <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Admin view · read only</span>
+              ) : (
+                <button onClick={() => setPostOpen(true)} className={ui.primaryBtn}>
+                  + Post to room
+                </button>
+              )}
             </div>
 
             <div className="bubbles-container max-w-3xl xl:max-w-none">
@@ -763,6 +732,7 @@ export default function CohortRoomClient({
             )}
 
             {/* Quick message input — structured posts still use "+ post to room" */}
+            {!adminView && (
             <div className="cohort-input-bar max-w-3xl xl:max-w-none">
               <Avatar name={me?.full_name} stage={me?.stage} size={28} />
               <textarea
@@ -786,6 +756,7 @@ export default function CohortRoomClient({
                 →
               </button>
             </div>
+            )}
           </section>
         </div>
 

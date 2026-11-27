@@ -15,12 +15,14 @@ import Referrals from "./sections/Referrals";
 import SprintAudit from "./sections/SprintAudit";
 import Sprints from "./sections/Sprints";
 import Countdowns from "./sections/Countdowns";
+import Rooms from "./sections/Rooms";
 
 type Section =
   | "overview"
   | "sprints"
   | "countdowns"
   | "users"
+  | "rooms"
   | "subscriptions"
   | "partner_waitlist"
   | "referrals"
@@ -36,6 +38,7 @@ const NAV: { id: Section; label: string }[] = [
   { id: "sprints", label: "buildathons" },
   { id: "countdowns", label: "countdowns" },
   { id: "users", label: "users" },
+  { id: "rooms", label: "rooms" },
   { id: "subscriptions", label: "subscriptions" },
   { id: "partner_waitlist", label: "partner_waitlist" },
   { id: "referrals", label: "referrals" },
@@ -174,6 +177,7 @@ export default function AdminApp() {
         {section === "sprints" && <Sprints />}
         {section === "countdowns" && <Countdowns />}
         {section === "users" && <Users />}
+        {section === "rooms" && <Rooms />}
         {section === "subscriptions" && <Subscriptions />}
         {section === "partner_waitlist" && <PartnerWaitlist />}
         {section === "referrals" && <Referrals />}

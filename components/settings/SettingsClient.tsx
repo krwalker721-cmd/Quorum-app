@@ -664,13 +664,10 @@ function DangerSection({ router }: { router: ReturnType<typeof useRouter> }) {
 
   async function leaveCohort() {
     setModal(null);
-    const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return;
-    const { error } = await supabase.from("cohort_members").delete().eq("user_id", user.id);
-    setMsg(error ? "Couldn't leave your cohort." : "You've left your cohort.");
+    // Through the server, so leaving is recorded and the room stays empty
+    // for you until an admin seats you again.
+    const res = await fetch("/api/cohort/leave", { method: "POST" });
+    setMsg(res.ok ? "You've left your room." : "Couldn't leave your room.");
   }
 
   async function deleteAccount() {

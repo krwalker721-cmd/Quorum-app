@@ -11,7 +11,7 @@ type Cohort = {
   id: string;
   name: string;
   description: string | null;
-  is_open: boolean;
+  status: "open" | "invite_only" | "locked";
   creator_id: string | null;
   created_at: string;
 };
@@ -20,12 +20,14 @@ export default async function BrowseCohortsPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
-  const { data: profile } = await supabase.from("profiles").select("tier").eq("id", user.id).single();
+  const { data: profile } = await supabase.from("profiles").select("tier, is_admin").eq("id", user.id).single();
+  const isAdmin = profile?.is_admin === true;
 
   const { data: cohorts } = await supabase
     .from("cohorts")
-    .select("id, name, description, is_open, creator_id, created_at")
-    .order("created_at", { ascending: false });
+    .select("id, name, description, status, creator_id, created_at")
+    .neq("status", "locked")
+    .order("room_number", { ascending: true });
 
   const { data: myRequests } = await supabase
     .from("cohort_join_requests")
@@ -39,9 +41,9 @@ export default async function BrowseCohortsPage() {
 
   const requestMap = new Map((myRequests ?? []).map((r) => [r.cohort_id, r.status]));
   const memberSet = new Set((myMemberships ?? []).map((m) => m.cohort_id));
-  // The empty state keys off the open list. It used to key off every cohort,
-  // so a platform whose cohorts were all invite-only showed a blank page.
-  const open = ((cohorts ?? []) as Cohort[]).filter((c) => c.is_open);
+  // Open and invite-only rooms both take requests; an admin decides, and the
+  // cap is checked when they approve. Locked rooms aren't listed.
+  const open = (cohorts ?? []) as Cohort[];
 
   return (
     <>
@@ -53,17 +55,17 @@ export default async function BrowseCohortsPage() {
           className={ui.titleGradient}
           style={{ fontSize: 23, fontWeight: 600, letterSpacing: "-0.025em", lineHeight: 1.15 }}
         >
-          Open cohorts
+          Rooms
         </h1>
         <p className="text-text-secondary mt-2" style={{ fontSize: 13 }}>
-          Request to join any open cohort.
+          Every room holds 12 founders. Request to join one and an admin will place you if there&apos;s a seat.
         </p>
 
         <div className="space-y-3 mt-6">
           {open.length === 0 && (
             <div className={`${ui.tile} text-center`} style={{ padding: "28px 22px" }}>
-              <p className={ui.emptyTitle}>No open cohorts right now.</p>
-              <p className={ui.emptySub}>Create one, or ask a member for an invite link.</p>
+              <p className={ui.emptyTitle}>No rooms are taking requests right now.</p>
+              <p className={ui.emptySub}>New rooms open as founders are approved.</p>
             </div>
           )}
           {open.map((c) => {
@@ -83,7 +85,7 @@ export default async function BrowseCohortsPage() {
                     {c.description ?? "No description yet."}
                   </p>
                   <p style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 8 }}>
-                    Open · started{" "}
+                    {c.status === "open" ? "Open" : "Invite-only"} · started{" "}
                     {new Date(c.created_at).toLocaleDateString(undefined, {
                       month: "short",
                       day: "numeric",
@@ -91,12 +93,18 @@ export default async function BrowseCohortsPage() {
                     })}
                   </p>
                 </div>
+                {isAdmin ? (
+                  <a href={`/cohort/${c.id}`} className="shrink-0 text-amber hover:underline" style={{ fontSize: 12 }}>
+                    Read room →
+                  </a>
+                ) : (
                 <RequestJoinButton
                   cohortId={c.id}
                   userId={user.id}
                   isMember={isMember}
                   status={status ?? null}
                 />
+                )}
               </div>
             );
           })}
