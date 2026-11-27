@@ -4,6 +4,7 @@ import TopBar from "@/components/TopBar";
 import NoGrid from "@/components/ui/NoGrid";
 import CohortNav from "@/components/cohort/CohortNav";
 import CohortRoomClient from "@/components/cohort/CohortRoomClient";
+import { loadPinned } from "@/components/announcements/PinnedAnnouncements";
 import {
   loadRosterFlags,
   loadMemberRoomStats,
@@ -76,8 +77,9 @@ export default async function CohortRoomPage(
   // Members of THIS cohort only.
   const { data: memberRows } = await supabase
     .from("cohort_members")
-    .select("user_id")
+    .select("user_id, is_lead")
     .eq("cohort_id", cohortId);
+  const leadId = ((memberRows ?? []).find((m: any) => m.is_lead) as any)?.user_id ?? null;
   const memberIds = Array.from(
     new Set((memberRows ?? []).map((m: any) => m.user_id).filter(Boolean)),
   ) as string[];
@@ -158,6 +160,10 @@ export default async function CohortRoomPage(
     me?.trust_score ?? 0,
   );
 
+  // Pinned notes from admins for this room and for every room. RLS limits them
+  // to people seated here (and admins).
+  const announcements = await loadPinned(supabase, { cohortId });
+
   return (
     <>
       <NoGrid />
@@ -180,6 +186,8 @@ export default async function CohortRoomPage(
         rosterFlags={rosterFlags}
         adminView={adminView}
         myStats={myStats}
+        announcements={announcements}
+        leadId={leadId}
       />
     </>
   );

@@ -99,3 +99,26 @@ export function nyZoneLabel(iso?: string | null): string {
   const off = offsetMinutes(ms) / 60;
   return `${abbr} (UTC${off < 0 ? "−" : "+"}${Math.abs(off)})`;
 }
+
+/**
+ * The start of the week (Monday 00:00 New York time) containing this instant,
+ * as a UTC ISO string. Weeks run Monday to Sunday.
+ */
+export function nyWeekStart(at: Date = new Date()): string {
+  const w = wallOf(at.getTime());
+  // Day of week of the New York calendar date (0 = Sunday).
+  const dow = new Date(Date.UTC(w.y, w.mo - 1, w.d)).getUTCDay();
+  const back = dow === 0 ? 6 : dow - 1;
+  const monday = new Date(Date.UTC(w.y, w.mo - 1, w.d - back));
+  const r = nyInputToUtc(`${monday.getUTCFullYear()}-${pad(monday.getUTCMonth() + 1)}-${pad(monday.getUTCDate())}T00:00`);
+  // Midnight always exists in New York (the clocks change at 2am).
+  return r.ok ? r.iso : monday.toISOString();
+}
+
+/**
+ * A timestamptz-free column (check_ins.created_at, stored as UTC wall time)
+ * compares against this form: no zone suffix.
+ */
+export function utcNaive(iso: string): string {
+  return new Date(iso).toISOString().replace("Z", "");
+}

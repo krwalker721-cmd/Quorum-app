@@ -16,6 +16,8 @@ import SprintAudit from "./sections/SprintAudit";
 import Sprints from "./sections/Sprints";
 import Countdowns from "./sections/Countdowns";
 import Rooms from "./sections/Rooms";
+import Announcements from "./sections/Announcements";
+import ActionLog from "./sections/ActionLog";
 
 type Section =
   | "overview"
@@ -23,6 +25,8 @@ type Section =
   | "countdowns"
   | "users"
   | "rooms"
+  | "announcements"
+  | "admin_log"
   | "subscriptions"
   | "partner_waitlist"
   | "referrals"
@@ -39,6 +43,8 @@ const NAV: { id: Section; label: string }[] = [
   { id: "countdowns", label: "countdowns" },
   { id: "users", label: "users" },
   { id: "rooms", label: "rooms" },
+  { id: "announcements", label: "announcements" },
+  { id: "admin_log", label: "admin_log" },
   { id: "subscriptions", label: "subscriptions" },
   { id: "partner_waitlist", label: "partner_waitlist" },
   { id: "referrals", label: "referrals" },
@@ -57,6 +63,8 @@ export default function AdminApp() {
   const [reportCount, setReportCount] = useState(0);
   const [adminName, setAdminName] = useState<string | null>(null);
   const [gate, setGate] = useState<AdminGate | null>(null);
+  // Rooms → "unassigned" opens Users already filtered.
+  const [usersRoom, setUsersRoom] = useState("");
 
   // Two locks: an admin Quorum account, then the code. Check the account (and
   // any saved code) on open, so a signed-out or non-admin visitor is told why
@@ -134,7 +142,10 @@ export default function AdminApp() {
             return (
               <button
                 key={n.id}
-                onClick={() => setSection(n.id)}
+                onClick={() => {
+                  setUsersRoom("");
+                  setSection(n.id);
+                }}
                 className={`shrink-0 md:w-full flex items-center justify-between gap-2 text-left font-mono lowercase text-[0.75rem] px-4 md:px-5 py-2.5 whitespace-nowrap transition-colors ${
                   active
                     ? "text-text-primary"
@@ -176,8 +187,17 @@ export default function AdminApp() {
         {section === "overview" && <Overview />}
         {section === "sprints" && <Sprints />}
         {section === "countdowns" && <Countdowns />}
-        {section === "users" && <Users />}
-        {section === "rooms" && <Rooms />}
+        {section === "users" && <Users key={usersRoom || "all"} initialRoom={usersRoom} />}
+        {section === "rooms" && (
+          <Rooms
+            onOpenUnassigned={() => {
+              setUsersRoom("unassigned");
+              setSection("users");
+            }}
+          />
+        )}
+        {section === "announcements" && <Announcements />}
+        {section === "admin_log" && <ActionLog />}
         {section === "subscriptions" && <Subscriptions />}
         {section === "partner_waitlist" && <PartnerWaitlist />}
         {section === "referrals" && <Referrals />}

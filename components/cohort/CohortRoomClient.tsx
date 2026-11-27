@@ -1,5 +1,7 @@
 "use client";
 
+import PinnedAnnouncements, { type PinnedAnnouncement } from "@/components/announcements/PinnedAnnouncements";
+import { RoomLeadBadge } from "@/components/MemberBadges";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Avatar from "@/components/Avatar";
@@ -112,6 +114,8 @@ export default function CohortRoomClient({
   rosterFlags,
   adminView = false,
   myStats,
+  announcements = [],
+  leadId = null,
 }: {
   currentUserId: string;
   cohortId: string;
@@ -125,6 +129,10 @@ export default function CohortRoomClient({
   /** An admin reading a room they hold no seat in: read only. */
   adminView?: boolean;
   myStats: MemberRoomStats;
+  /** Pinned admin notes for this room and for every room (039). */
+  announcements?: PinnedAnnouncement[];
+  /** The room lead's user id, if an admin has named one (040). */
+  leadId?: string | null;
 }) {
   const router = useRouter();
   const online = usePresence();
@@ -417,6 +425,7 @@ export default function CohortRoomClient({
                       >
                         {m.full_name ?? "—"}
                       </p>
+                      {m.id === leadId && <RoomLeadBadge compact />}
                       {f?.questionResponder && (
                         <span
                           aria-hidden
@@ -465,6 +474,11 @@ export default function CohortRoomClient({
 
         {/* MAIN */}
         <div className="flex-1 flex flex-col min-w-0">
+          {announcements.length > 0 && (
+            <div className="px-6 pt-4">
+              <PinnedAnnouncements items={announcements} variant="room" />
+            </div>
+          )}
           {/* ZONE 1 — Status board */}
           <section
             data-tour-id="cohort-checkins"

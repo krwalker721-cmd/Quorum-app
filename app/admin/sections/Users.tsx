@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { Fragment, useEffect, useState, useCallback } from "react";
 import { adminFetch } from "../lib/api";
+import { askConfirm } from "../dialog";
+import { InactiveChip, LeadChip } from "./Rooms";
 import { SectionShell } from "./Overview";
 
 type User = {
@@ -15,7 +17,17 @@ type User = {
   trust_score: number;
   created_at: string;
   last_active_at: string | null;
+  what_they_are_building: string | null;
+  bio: string | null;
+  referred_by_name: string | null;
+  room_id: string | null;
+  room_name: string | null;
+  cohort_zero: boolean;
+  is_room_lead: boolean;
+  inactive: boolean;
+  last_check_in_at: string | null;
 };
+type RoomOpt = { id: string; name: string };
 
 const FILTERS = [
   "all",
@@ -25,11 +37,17 @@ const FILTERS = [
   "tier_free",
   "tier_member",
   "tier_partner",
+  "cohort_zero",
 ] as const;
 
-export default function UsersSection() {
+export default function UsersSection({ initialRoom = "" }: { initialRoom?: string } = {}) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
+  // "" = any room, "unassigned", or a room id.
+  const [room, setRoom] = useState(initialRoom);
+  const [rooms, setRooms] = useState<RoomOpt[]>([]);
+  const [inactiveDays, setInactiveDays] = useState(7);
+  const [inactiveOnly, setInactiveOnly] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -40,16 +58,19 @@ export default function UsersSection() {
     const params = new URLSearchParams();
     if (q) params.set("q", q);
     if (filter !== "all") params.set("filter", filter);
+    if (room) params.set("room", room);
     try {
       const res = await adminFetch(`/api/admin/users?${params.toString()}`);
       if (res.ok) {
         const json = await res.json();
         setUsers(json.users ?? []);
+        setRooms(json.rooms ?? []);
+        setInactiveDays(json.inactive_days ?? 7);
       }
     } finally {
       setLoading(false);
     }
-  }, [q, filter]);
+  }, [q, filter, room]);
 
   useEffect(() => {
     load();
@@ -112,6 +133,37 @@ export default function UsersSection() {
             {f}
           </button>
         ))}
+        <select
+          value={room}
+          onChange={(e) => setRoom(e.target.value)}
+          aria-label="filter by room"
+          className="font-mono text-[0.65rem] lowercase ml-0 md:ml-2"
+          style={{
+            width: "auto",
+            padding: "5px 8px",
+            borderColor: room ? "#f59e0b" : undefined,
+            color: room ? "var(--text-primary)" : undefined,
+          }}
+        >
+          <option value="">room: any</option>
+          <option value="unassigned">room: unassigned (approved)</option>
+          {rooms.map((r) => (
+            <option key={r.id} value={r.id}>
+              room: {r.name}
+            </option>
+          ))}
+        </select>
+        <button
+          onClick={() => setInactiveOnly((v) => !v)}
+          aria-pressed={inactiveOnly}
+          className={`font-mono lowercase text-[0.65rem] px-2.5 py-1.5 border ${inactiveOnly ? "text-text-primary" : "text-text-muted"}`}
+          style={{
+            borderColor: inactiveOnly ? "#f59e0b" : "var(--border)",
+            background: inactiveOnly ? "rgba(245, 158, 11,0.08)" : "transparent",
+          }}
+        >
+          inactive {inactiveDays}d+ ({users.filter((u) => u.inactive).length})
+        </button>
       </div>
 
       {selected.size > 0 && (
@@ -128,6 +180,28 @@ export default function UsersSection() {
             style={{ borderColor: "var(--border)", color: "#22c55e" }}
           >
             bulk approve
+          </button>
+          <button
+            onClick={async () => {
+              if (await askConfirm(`tag ${selected.size} selected as Cohort Zero?`, { ok: "tag cohort zero" })) {
+                act("cohort_zero", { ids: Array.from(selected), value: true });
+              }
+            }}
+            className="font-mono text-[0.65rem] lowercase px-2 py-1 border"
+            style={{ borderColor: "rgba(245, 158, 11, 0.45)", color: "#f59e0b" }}
+          >
+            + cohort zero
+          </button>
+          <button
+            onClick={async () => {
+              if (await askConfirm(`remove the Cohort Zero tag from ${selected.size} selected?`, { ok: "remove tag", danger: true })) {
+                act("cohort_zero", { ids: Array.from(selected), value: false });
+              }
+            }}
+            className="font-mono text-[0.65rem] lowercase px-2 py-1 border"
+            style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}
+          >
+            − cohort zero
           </button>
           <select
             onChange={(e) => {
@@ -161,6 +235,7 @@ export default function UsersSection() {
               <th className="text-left px-3 py-2 w-8"></th>
               <th className="text-left px-3 py-2">name</th>
               <th className="text-left px-3 py-2">email</th>
+              <th className="text-left px-3 py-2">room</th>
               <th className="text-left px-3 py-2">stage</th>
               <th className="text-left px-3 py-2">tier</th>
               <th className="text-left px-3 py-2">status</th>
@@ -172,12 +247,13 @@ export default function UsersSection() {
           </thead>
           <tbody>
             {loading && users.length === 0 ? (
-              <tr><td colSpan={10} className="px-3 py-6 font-mono text-xs text-text-faint">loading…</td></tr>
+              <tr><td colSpan={11} className="px-3 py-6 font-mono text-xs text-text-faint">loading…</td></tr>
             ) : users.length === 0 ? (
-              <tr><td colSpan={10} className="px-3 py-6 font-mono text-xs text-text-faint">no users</td></tr>
+              <tr><td colSpan={11} className="px-3 py-6 font-mono text-xs text-text-faint">no users</td></tr>
             ) : (
-              users.map((u) => (
-                <tr key={u.id} className="border-t" style={{ borderColor: "var(--border)" }}>
+              users.filter((u) => !inactiveOnly || u.inactive).map((u) => (
+                <Fragment key={u.id}>
+                <tr className="border-t" style={{ borderColor: "var(--border)" }}>
                   <td className="px-3 py-2">
                     <input
                       type="checkbox"
@@ -195,7 +271,17 @@ export default function UsersSection() {
                         {(u.full_name ?? u.username ?? "?")[0]?.toUpperCase()}
                       </div>
                       <div>
-                        <p className="text-text-secondary">{u.full_name ?? "—"}</p>
+                        <p className="text-text-secondary flex items-center gap-1.5 flex-wrap">
+                          {u.full_name ?? "—"}
+                          {u.cohort_zero && (
+                            <span
+                              className="font-mono lowercase text-[0.55rem] px-1 py-px"
+                              style={{ color: "#f59e0b", border: "1px solid rgba(245, 158, 11, 0.4)", background: "rgba(245, 158, 11, 0.08)", borderRadius: 3 }}
+                            >
+                              cohort zero
+                            </span>
+                          )}
+                        </p>
                         {u.username && (
                           <p className="font-mono text-[0.6rem] text-text-faint lowercase">@{u.username}</p>
                         )}
@@ -203,6 +289,17 @@ export default function UsersSection() {
                     </div>
                   </td>
                   <td className="px-3 py-2 font-mono text-[0.7rem] text-text-muted lowercase">{u.email}</td>
+                  <td className="px-3 py-2 text-[0.72rem] whitespace-nowrap">
+                    {u.room_name ? (
+                      <span className="text-text-secondary inline-flex items-center gap-1.5 flex-wrap">
+                        {u.room_name}
+                        {u.is_room_lead && <LeadChip />}
+                        {u.inactive && <InactiveChip days={inactiveDays} />}
+                      </span>
+                    ) : (
+                      <span className="font-mono text-[0.65rem] text-text-faint lowercase">unassigned</span>
+                    )}
+                  </td>
                   <td className="px-3 py-2 font-mono text-[0.65rem] text-text-muted lowercase">
                     {u.stage ?? "—"}
                   </td>
@@ -257,12 +354,27 @@ export default function UsersSection() {
                           view
                         </a>
                       )}
+                      <ActionBtn
+                        onClick={async () => {
+                          const msg = u.cohort_zero
+                            ? `remove the Cohort Zero tag from ${u.full_name ?? "this member"}?`
+                            : `tag ${u.full_name ?? "this member"} as Cohort Zero?`;
+                          if (await askConfirm(msg, { ok: u.cohort_zero ? "remove tag" : "tag", danger: u.cohort_zero })) {
+                            act("cohort_zero", { id: u.id, value: !u.cohort_zero });
+                          }
+                        }}
+                        color={u.cohort_zero ? "var(--text-muted)" : "#f59e0b"}
+                      >
+                        {u.cohort_zero ? "− cohort zero" : "+ cohort zero"}
+                      </ActionBtn>
                       <ActionBtn onClick={() => setConfirmDelete(u)} color="#ef4444">
                         delete
                       </ActionBtn>
                     </div>
                   </td>
                 </tr>
+                {u.status === "pending" && <Application user={u} />}
+                </Fragment>
               ))
             )}
           </tbody>
@@ -280,6 +392,34 @@ export default function UsersSection() {
         />
       )}
     </SectionShell>
+  );
+}
+
+// What they told us at signup, shown under each pending member in the queue.
+function Application({ user }: { user: User }) {
+  const rows: [string, string | null][] = [
+    ["building", user.what_they_are_building],
+    ["stage", user.stage],
+    ["bio", user.bio],
+    ["signed up", user.created_at ? new Date(user.created_at.endsWith("Z") ? user.created_at : `${user.created_at}Z`).toLocaleString("en-US", { timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short" }) : null],
+    ["referred by", user.referred_by_name],
+  ];
+  return (
+    <tr style={{ background: "rgba(245, 158, 11, 0.03)" }}>
+      <td></td>
+      <td colSpan={10} className="px-3 pb-3 pt-0">
+        <dl className="grid gap-x-4 gap-y-1 text-[0.75rem]" style={{ gridTemplateColumns: "max-content minmax(0, 1fr)" }}>
+          {rows.map(([k, v]) => (
+            <Fragment key={k}>
+              <dt className="font-mono lowercase text-[0.6rem] text-text-faint pt-0.5">{k}</dt>
+              <dd className={`break-words whitespace-pre-wrap ${v ? "text-text-secondary" : "text-text-faint"}`} style={{ maxWidth: "70ch" }}>
+                {v?.trim() || (k === "referred by" ? "nobody" : "not given")}
+              </dd>
+            </Fragment>
+          ))}
+        </dl>
+      </td>
+    </tr>
   );
 }
 

@@ -15,6 +15,7 @@ import { getHackathonNav, type HackathonNav } from "@/lib/hackathons/nav";
 import { TierProvider } from "@/contexts/TierContext";
 import { TourProvider } from "@/contexts/TourContext";
 import { trackLoginEvent } from "@/lib/referral-helpers";
+import PinnedAnnouncements, { loadPinned } from "@/components/announcements/PinnedAnnouncements";
 
 export const dynamic = "force-dynamic";
 
@@ -164,6 +165,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     console.error("countdowns failed:", e);
   }
 
+  // Whole-app announcements (admin → announcements). RLS shows them only to
+  // approved members; a failed read just shows none.
+  const appAnnouncements = await loadPinned(supabase, { app: true });
+
   // The Hackathon tab: who sees it, and when it says LIVE. Best-effort: if
   // this fails the tab is left out for this page load, nothing else.
   let hackathonNav: HackathonNav = { show: false, windows: [] };
@@ -201,6 +206,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               lapse={lapse}
             />
             <CountdownStrip initial={countdowns} where="app" />
+            <PinnedAnnouncements items={appAnnouncements} variant="app" />
             {children}
           </div>
         </div>

@@ -14,6 +14,7 @@ import ProfilePostsList from "@/components/ProfilePostsList";
 import HandshakeButton from "@/components/HandshakeButton";
 import CohortFingerprint, { FINGERPRINT_TYPES } from "@/components/CohortFingerprint";
 import VouchedBadge from "@/components/VouchedBadge";
+import { CohortZeroBadge, RoomLeadBadge } from "@/components/MemberBadges";
 import VouchButton from "@/components/VouchButton";
 import AdvanceStageButton from "@/components/AdvanceStageButton";
 import SkillsEditor from "@/components/collab/SkillsEditor";
@@ -91,6 +92,14 @@ export default async function ProfilePage(
   }
 
   if (!profile) notFound();
+
+  // Admin-set badges (040). Best-effort: if either read fails, no badge.
+  const [zeroRes, leadRes] = await Promise.all([
+    supabase.from("profiles").select("cohort_zero").eq("id", profile.id).maybeSingle(),
+    supabase.rpc("is_room_lead", { p_user_id: profile.id }),
+  ]);
+  const isCohortZero = zeroRes.data?.cohort_zero === true;
+  const isRoomLead = leadRes.data === true;
 
   const isOwner = profile.id === user.id;
   // Only the owner sees their own tier when it's "free"; other viewers see
@@ -337,6 +346,8 @@ export default async function ProfilePage(
                     {handshakeCount} {handshakeCount === 1 ? "handshake" : "handshakes"}
                   </span>
                 )}
+                {isCohortZero && <CohortZeroBadge />}
+                {isRoomLead && <RoomLeadBadge />}
                 {vouchers.length > 0 && <VouchedBadge vouchers={vouchers} />}
               </div>
             </div>
