@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/server";
-import { verifyAdminRequest, getAdminCode } from "@/lib/admin/auth";
+import { verifyAdminRequest, requireAdmin, getAdminCode } from "@/lib/admin/auth";
+import { logAdminAction } from "@/lib/admin/log";
 
 const SAFE_KEYS = new Set(["platform_status", "welcome_message", "maintenance_mode"]);
 const STATUS_VALUES = new Set(["open", "waitlist"]);
@@ -27,9 +28,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!(await verifyAdminRequest(req))) {
-    return NextResponse.json({ error: "locked" }, { status: 401 });
-  }
+  const gate = await requireAdmin(req);
+  if (!gate.ok) return NextResponse.json({ error: "locked" }, { status: 401 });
   const body = await req.json().catch(() => ({} as any));
   const admin = createAdminClient();
 
@@ -50,6 +50,8 @@ export async function POST(req: Request) {
         { key: "admin_code", value: next, updated_at: new Date().toISOString() },
         { onConflict: "key" },
       );
+    // The code itself is never written to the log.
+    await logAdminAction(admin, gate.admin, { action: "setting_change", details: { key: "admin_code", to: "(changed)" } });
     return NextResponse.json({ ok: true });
   }
 
@@ -65,6 +67,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "invalid bool" }, { status: 400 });
   }
 
+  const { data: before } = await admin.from("platform_settings").select("value").eq("key", key).maybeSingle();
   const { error } = await admin
     .from("platform_settings")
     .upsert(
@@ -72,5 +75,11 @@ export async function POST(req: Request) {
       { onConflict: "key" },
     );
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (before?.value !== value) {
+    await logAdminAction(admin, gate.admin, {
+      action: "setting_change",
+      details: { key, from: before?.value ?? null, to: value.slice(0, 200) },
+    });
+  }
   return NextResponse.json({ ok: true });
 }

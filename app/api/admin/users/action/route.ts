@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/server";
-import { verifyAdminRequest } from "@/lib/admin/auth";
+import { requireAdmin } from "@/lib/admin/auth";
 import { approveUser, type ApproveOutcome } from "@/lib/admin/approve";
+import { logAdminActions } from "@/lib/admin/log";
 
 const TIERS = new Set(["free", "member", "partner"]);
 
 export async function POST(req: Request) {
-  if (!(await verifyAdminRequest(req))) {
-    return NextResponse.json({ error: "locked" }, { status: 401 });
-  }
+  const gate = await requireAdmin(req);
+  if (!gate.ok) return NextResponse.json({ error: "locked" }, { status: gate.status === 403 ? 403 : 401 });
   const body = await req.json().catch(() => ({} as any));
   const action: string = body.action;
   const ids: string[] = Array.isArray(body.ids) ? body.ids : body.id ? [body.id] : [];
@@ -28,6 +28,18 @@ export async function POST(req: Request) {
     const approved = outcomes.filter((o) => o.result === "approved").length;
     const skipped = outcomes.filter((o) => o.result === "skipped").length;
     const failed = outcomes.filter((o) => o.result === "failed");
+    await logAdminActions(
+      admin,
+      gate.admin,
+      outcomes
+        .filter((o) => o.result === "approved")
+        .map((o) => ({
+          action: "approve" as const,
+          userId: o.id,
+          cohortId: o.cohortId ?? null,
+          details: o.cohortWarning ? { not_seated: o.cohortWarning } : {},
+        })),
+    );
     if (failed.length > 0) {
       // Surface partial failures — the panel alerts on a non-2xx.
       return NextResponse.json(
@@ -47,6 +59,7 @@ export async function POST(req: Request) {
       .update({ status: "suspended" })
       .in("id", ids);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    await logAdminActions(admin, gate.admin, ids.map((userId) => ({ action: "suspend" as const, userId })));
     // Also sign out their sessions (best-effort).
     for (const id of ids) {
       try {
@@ -62,6 +75,7 @@ export async function POST(req: Request) {
       .update({ status: "approved" })
       .in("id", ids);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    await logAdminActions(admin, gate.admin, ids.map((userId) => ({ action: "unsuspend" as const, userId })));
     return NextResponse.json({ ok: true });
   }
 
@@ -79,7 +93,28 @@ export async function POST(req: Request) {
     // update, which is fine.
     const { error: subError } = await admin.from("subscriptions").update({ tier }).in("user_id", ids);
     if (subError) return NextResponse.json({ error: subError.message }, { status: 500 });
+    await logAdminActions(admin, gate.admin, ids.map((userId) => ({ action: "change_tier" as const, userId, details: { tier } })));
     return NextResponse.json({ ok: true });
+  }
+
+  // Cohort Zero (040): set or clear the tag, for one member or a selection.
+  if (action === "cohort_zero") {
+    if (typeof body.value !== "boolean") return NextResponse.json({ error: "value must be true or false" }, { status: 400 });
+    const on = body.value as boolean;
+    // Only rows that actually change, so the log says what happened.
+    const { data: changed, error } = await admin
+      .from("profiles")
+      .update({ cohort_zero: on, cohort_zero_at: on ? new Date().toISOString() : null })
+      .in("id", ids)
+      .eq("cohort_zero", !on)
+      .select("id");
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    await logAdminActions(
+      admin,
+      gate.admin,
+      (changed ?? []).map((r) => ({ action: on ? ("cohort_zero_set" as const) : ("cohort_zero_clear" as const), userId: r.id })),
+    );
+    return NextResponse.json({ ok: true, changed: (changed ?? []).length });
   }
 
   if (action === "delete") {
@@ -89,13 +124,17 @@ export async function POST(req: Request) {
     }
     const { data: prof } = await admin
       .from("profiles")
-      .select("id, username")
+      .select("id, username, full_name, email")
       .eq("id", ids[0])
       .single();
     if (!prof) return NextResponse.json({ error: "not found" }, { status: 404 });
     if (!confirmUsername || confirmUsername !== prof.username) {
       return NextResponse.json({ error: "username confirmation mismatch" }, { status: 400 });
     }
+    // Logged first, with their name, since the profile goes with the account.
+    await logAdminActions(admin, gate.admin, [
+      { action: "delete_user", userId: prof.id, userName: prof.full_name?.trim() || prof.username || prof.email || null },
+    ]);
     // delete auth user (cascades profile via FK on delete cascade)
     try {
       await admin.auth.admin.deleteUser(ids[0]);

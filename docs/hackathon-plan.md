@@ -19,7 +19,7 @@ then check `git log main..feat/hackathon-db` for anything newer.
 **Where things stand**
 - **Migrations:** 018–035 are on staging (035 applied by the owner, 2026-10-17). Production has none
   of them (it's at 017).
-- **Rooms (038, 2026-11-27):** `038_cohort_rooms_lockdown.sql` (rooms of 12, one assignment function, cap trigger, open/invite_only/locked, opt-out, admin Rooms section) is on **staging only**, applied with the owner's OK. Production still needs 018–038 in order, then `supabase/cutover/rooms-reset-{1-check,2-cleanup}.sql`. Tests: `scripts/db.sh staging:test` (708 + 96), `staging:races`, `node scripts/test-cohort-app.cjs staging`.
+- **Rooms (038, 2026-11-27):** `038_cohort_rooms_lockdown.sql` (rooms of 12, one assignment function, cap trigger, open/invite_only/locked, opt-out, admin Rooms section) is on staging and **production** (owner pasted 038 into production 2026-11-27; deployed in `main` `2149281`). Still to do, by the owner: `supabase/cutover/rooms-reset-{1-check,2-cleanup}.sql` on production. Tests: `scripts/db.sh staging:test` (708 + 96), `staging:races`, `node scripts/test-cohort-app.cjs staging`.
 - **Tests:** 664 database tests pass locally and on staging (`scripts/db.sh local`,
   `scripts/db.sh staging:test`).
 - **Branch:** `feat/hackathon-db`, with every commit local only. Don't push until the owner says so.

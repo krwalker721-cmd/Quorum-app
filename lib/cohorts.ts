@@ -36,6 +36,7 @@ export type AssignRefusal =
   | "invite_used"
   | "invite_expired"
   | "room_full"
+  | "auto_assign_off"
   | "no_request"
   | "already_approved"
   | "already_declined";
@@ -64,7 +65,11 @@ export const REFUSAL_COPY: Record<string, { title: string; body: string }> = {
     body: "You need an invite from someone in the room, or you can request to join from Browse.",
   },
   locked: { title: "This room is closed", body: "It isn't taking new members right now." },
-  room_full: { title: "This room is full", body: "Every room holds 12 founders, and this one has all 12." },
+  room_full: { title: "This room is full", body: "It already has as many founders as a room can hold." },
+  auto_assign_off: {
+    title: "Rooms are assigned by hand right now",
+    body: "An admin will place you in a room soon.",
+  },
   no_room: { title: "Room not found", body: "That link doesn't match a room." },
   invalid_invite: { title: "Invalid invite", body: "That link doesn't match any invite." },
   invite_used: { title: "Invite already used", body: "Someone else has already claimed this invite." },
