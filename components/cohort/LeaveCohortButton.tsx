@@ -46,7 +46,7 @@ export default function LeaveCohortButton({
         className={`${ui.textBtn} leave-cohort-btn w-full text-center`}
         style={{ padding: "6px 0" }}
       >
-        Leave cohort
+        Leave room
       </button>
       <style jsx>{`
         .leave-cohort-btn {
@@ -72,11 +72,11 @@ export default function LeaveCohortButton({
             onClick={(e) => e.stopPropagation()}
           >
             <p className="text-text-primary" style={{ fontSize: 14, fontWeight: 600 }}>
-              Leave this cohort?
+              Leave this room?
             </p>
             <p className="text-text-secondary mt-3" style={{ fontSize: 13, lineHeight: 1.6 }}>
-              You&apos;ll immediately lose access to its posts, messages, and room. You can join
-              or be invited to another cohort later.
+              You&apos;ll immediately lose access to its posts and roster. You won&apos;t be placed
+              in another room automatically; only an admin can seat you again.
             </p>
             {err && (
               <p className="text-red-400 mt-3" style={{ fontSize: 12 }}>
@@ -101,7 +101,7 @@ export default function LeaveCohortButton({
                   cursor: busy ? "default" : "pointer",
                 }}
               >
-                {busy ? "Leaving…" : "Leave cohort"}
+                {busy ? "Leaving…" : "Leave room"}
               </button>
             </div>
           </div>

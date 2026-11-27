@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createAdminClient } from "@/lib/supabase/server";
 import TopBar from "@/components/TopBar";
 import NoGrid from "@/components/ui/NoGrid";
 import CohortNav from "@/components/cohort/CohortNav";
@@ -24,20 +24,30 @@ export default async function CohortPage(
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("tier")
+    .select("tier, is_admin, cohort_opt_out")
     .eq("id", user.id)
     .single();
+  const isAdmin = profile?.is_admin === true;
 
-  const { data: memberships } = await supabase
-    .from("cohort_members")
-    .select("cohort_id")
-    .eq("user_id", user.id);
+  // Members hold one seat at most: go straight to it.
+  if (!isAdmin) {
+    const { data: membership } = await supabase
+      .from("cohort_members")
+      .select("cohort_id")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (membership?.cohort_id) redirect(`/cohort/${membership.cohort_id}`);
+  }
 
-  const cohortIds = (memberships ?? [])
-    .map((m: any) => m.cohort_id as string | null)
-    .filter((id): id is string => !!id);
+  // Admins hold no seat but can open every room. Checked above, so the
+  // service role is safe to use for the listing.
+  const db = isAdmin ? createAdminClient() : supabase;
+  const { data: allRooms } = isAdmin
+    ? await db.from("cohorts").select("id").order("room_number", { ascending: true })
+    : { data: [] as { id: string }[] };
+  const cohortIds = (allRooms ?? []).map((r: any) => r.id as string);
 
-  // STATE 1 — not in any cohort: full-screen empty state.
+  // Not in a room (or an admin with no rooms yet): full-screen empty state.
   if (cohortIds.length === 0) {
     return (
       <>
@@ -48,23 +58,18 @@ export default async function CohortPage(
           tier={(profile?.tier ?? "free").toUpperCase()}
           userId={user.id}
         />
-        <NoCohortEmptyState />
+        <NoCohortEmptyState optedOut={profile?.cohort_opt_out === true} isAdmin={isAdmin} />
       </>
     );
   }
 
-  // STATE 2 — exactly one cohort: drop straight into that room.
-  if (cohortIds.length === 1) {
-    redirect(`/cohort/${cohortIds[0]}`);
-  }
-
-  // STATE 3 — multiple cohorts: build summaries for the selection screen.
-  const { data: cohortRows } = await supabase
+  // Admin: every room, as a selection screen.
+  const { data: cohortRows } = await db
     .from("cohorts")
     .select("id, name")
     .in("id", cohortIds);
 
-  const { data: memberRows } = await supabase
+  const { data: memberRows } = await db
     .from("cohort_members")
     .select("cohort_id, user_id")
     .in("cohort_id", cohortIds);
@@ -74,7 +79,7 @@ export default async function CohortPage(
   ) as string[];
 
   const { data: profiles } = memberIds.length
-    ? await supabase
+    ? await db
         .from("profiles")
         .select("id, full_name, stage, username")
         .in("id", memberIds)
@@ -82,7 +87,7 @@ export default async function CohortPage(
   const profMap = new Map((profiles ?? []).map((p: any) => [p.id, p]));
 
   // Last activity per cohort = most recent cohort post.
-  const { data: lastPosts } = await supabase
+  const { data: lastPosts } = await db
     .from("posts")
     .select("cohort_id, created_at")
     .eq("post_type", "cohort")

@@ -30,10 +30,10 @@ export default async function PendingPage() {
     >
       <div style={{ ...AUTH_CARD, textAlign: "center" }}>
         <p style={{ fontSize: 15, lineHeight: 1.6, color: "var(--text-primary)" }}>
-          Quorum admits founders in groups of twelve, so every cohort starts full.
+          You&apos;re on the list. Once you&apos;re approved, you&apos;ll be placed in a room of 12 founders.
         </p>
         <p style={{ fontSize: 14, lineHeight: 1.6, color: "var(--text-secondary)", marginTop: 8 }}>
-          We&apos;ll email you when your group opens.
+          We&apos;ll email you when you&apos;re approved.
         </p>
       </div>
     </AuthShell>

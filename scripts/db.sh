@@ -9,6 +9,9 @@
 #   scripts/db.sh staging:migrate FILE...
 #                                  Apply SQL files to STAGING, in the order given.
 #   scripts/db.sh staging:test     Run the tests against STAGING (they roll back).
+#   scripts/db.sh local:races      Room race tests (038) on the local database, after `local`.
+#   scripts/db.sh staging:races    The same race tests against STAGING. Fixtures commit,
+#                                  then are removed; other open rooms are locked meanwhile.
 #   scripts/db.sh staging:seed-admin
 #                                  Create a STAGING-only test admin (account + admin
 #                                  code) for checking the admin console locally. The
@@ -30,7 +33,7 @@ export LC_ALL="${LC_ALL:-en_US.UTF-8}"  # the Homebrew postmaster refuses to sta
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PG_BIN="${PG_BIN:-/opt/homebrew/opt/postgresql@16/bin}"
 PSQL="$PG_BIN/psql"
-TESTS="$ROOT/supabase/tests/hackathons_test.sql"
+TESTS=("$ROOT/supabase/tests/hackathons_test.sql" "$ROOT/supabase/tests/cohorts_test.sql")
 PASS_PATTERN='ALL [0-9]+ TESTS PASSED'
 
 # Every migration, in numeric order.
@@ -39,12 +42,44 @@ migrations() { ls "$ROOT"/supabase/migrations/[0-9][0-9][0-9]_*.sql | sort; }
 # The test file ends by raising an exception on purpose, so that everything it
 # did rolls back even in the Supabase SQL editor. Success is that exception
 # saying every test passed.
+# Each file runs on its own; all of them must pass.
 run_tests() {
-  local out
-  out="$("$PSQL" "$@" -X -q -v ON_ERROR_STOP=1 -f "$TESTS" 2>&1 || true)"
-  # The whole message: a failure lists every failing test on its own line.
-  echo "$out" | sed -n '/ERROR:/,/^CONTEXT:/p' | grep -v '^CONTEXT:' | sed 's/^.*ERROR:  //'
-  echo "$out" | grep -qE "$PASS_PATTERN"
+  local out f status=0
+  for f in "${TESTS[@]}"; do
+    echo "  ${f#$ROOT/}"
+    out="$("$PSQL" "$@" -X -q -v ON_ERROR_STOP=1 -f "$f" 2>&1 || true)"
+    # The whole message: a failure lists every failing test on its own line.
+    echo "$out" | sed -n '/ERROR:/,/^CONTEXT:/p' | grep -v '^CONTEXT:' | sed 's/^.*ERROR:  //'
+    echo "$out" | grep -qE "$PASS_PATTERN" || status=1
+  done
+  return $status
+}
+
+# Two sessions at once, each holding its transaction open for a moment after
+# it acts, so the second has to wait for the first. Fixtures commit and are
+# removed again by cleanup.sql, even if a race fails.
+run_races() {
+  local dir="$ROOT/supabase/tests/cohort_races" a b
+  "$PSQL" "$@" -X -q -v ON_ERROR_STOP=1 -f "$dir/cleanup.sql" >/dev/null 2>&1 || true
+  trap '"$PSQL" "$@" -X -q -f "$dir/cleanup.sql" >/dev/null 2>&1' RETURN
+  "$PSQL" "$@" -X -q -At -v ON_ERROR_STOP=1 -f "$dir/setup.sql" | tail -1
+
+  echo "Race 1: two approvals for the last seat, at the same moment"
+  for i in 12 13; do
+    "$PSQL" "$@" -X -q -At -c "begin; select public.assign_user_to_cohort(race_test.u($i))->>'cohort_id'; select pg_sleep(1.5); commit;" >/dev/null &
+  done
+  wait
+  "$PSQL" "$@" -X -q -At -f "$dir/check.sql"
+
+  echo "Race 2: approving the same pending member twice at once"
+  a="$(mktemp)"; b="$(mktemp)"
+  for f in "$a" "$b"; do
+    "$PSQL" "$@" -X -q -At -c "begin; update public.profiles set status = 'approved' where id = race_test.u(14) and status = 'pending' returning 'flipped'; select pg_sleep(1.5); commit;" > "$f" &
+  done
+  wait
+  local flips; flips="$(cat "$a" "$b" | grep -c flipped || true)"
+  rm -f "$a" "$b"
+  if [ "$flips" = "1" ]; then echo "PASS double approval: the conditional update changed the row once"; else echo "FAIL double approval: changed $flips times"; fi
 }
 
 env_value() { # file key
@@ -166,6 +201,15 @@ case "${1:-}" in
       echo "  $f"
       "$PSQL" "$STAGING_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$f" >/dev/null
     done
+    ;;
+  local:races)
+    DATA="${TMPDIR:-/tmp}/quorum-pg16"
+    run_races -h "$DATA" -p 54329 -U postgres -d quorum_test
+    ;;
+  staging:races)
+    staging_url
+    echo "Race tests against STAGING project $STAGING_REF (fixtures are removed afterwards)"
+    run_races "$STAGING_DB_URL"
     ;;
   staging:test)
     staging_url

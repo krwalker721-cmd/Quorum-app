@@ -1,71 +1,141 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-const COHORT_CAP = 12;
+// Rooms (cohorts). Every seat is handed out by the database function
+// assign_user_to_cohort (migration 038): it locks the person and the room,
+// reads the cap from one setting (default 12), and a trigger enforces the cap
+// again on every insert. This file only calls it. Never insert into
+// cohort_members from app code.
+//
+// All of these need a service-role client (createAdminClient); members can't
+// call the functions.
+
+export type AssignVia = "auto" | "join_link" | "invite" | "admin" | "join_request";
+
+export type AssignResult =
+  | {
+      ok: true;
+      cohortId: string;
+      created: boolean;
+      already: boolean;
+      movedFrom: string | null;
+    }
+  | { ok: false; reason: AssignRefusal | "error"; cohortId?: string | null; error?: string };
+
+export type AssignRefusal =
+  | "no_user"
+  | "admin"
+  | "not_approved"
+  | "not_eligible"
+  | "opted_out"
+  | "no_room"
+  | "already_in_room"
+  | "open"
+  | "invite_only"
+  | "locked"
+  | "invalid_invite"
+  | "invite_used"
+  | "invite_expired"
+  | "room_full"
+  | "no_request"
+  | "already_approved"
+  | "already_declined";
+
+/** What to tell a member when a link or invite didn't seat them. */
+export const REFUSAL_COPY: Record<string, { title: string; body: string }> = {
+  not_approved: {
+    title: "You're not approved yet",
+    body: "Rooms open once your application is approved. You'll be placed in a room of 12 founders.",
+  },
+  not_eligible: {
+    title: "Your seat was released",
+    body: "Your membership lapsed, so your seat went back to the pool. Renew to be placed in a room again.",
+  },
+  opted_out: {
+    title: "You left your room",
+    body: "Since you left, only an admin can seat you in a room again. Ask an admin if you'd like to come back.",
+  },
+  admin: { title: "Admins don't take seats", body: "You can read every room from the room page." },
+  already_in_room: {
+    title: "You're already in a room",
+    body: "Each founder is in one room. Ask an admin if you'd like to move.",
+  },
+  invite_only: {
+    title: "This room is invite-only",
+    body: "You need an invite from someone in the room, or you can request to join from Browse.",
+  },
+  locked: { title: "This room is closed", body: "It isn't taking new members right now." },
+  room_full: { title: "This room is full", body: "Every room holds 12 founders, and this one has all 12." },
+  no_room: { title: "Room not found", body: "That link doesn't match a room." },
+  invalid_invite: { title: "Invalid invite", body: "That link doesn't match any invite." },
+  invite_used: { title: "Invite already used", body: "Someone else has already claimed this invite." },
+  invite_expired: { title: "Invite expired", body: "This invite is no longer valid. Ask for a new one." },
+  error: { title: "Something went wrong", body: "We couldn't place you just now. Nothing was changed; try again in a minute." },
+};
+
+function fromRpc(data: any): AssignResult {
+  if (data && data.ok === true && typeof data.cohort_id === "string") {
+    return {
+      ok: true,
+      cohortId: data.cohort_id,
+      created: data.created === true,
+      already: data.already === true,
+      movedFrom: (data.moved_from as string | null) ?? null,
+    };
+  }
+  if (data && data.ok === false && typeof data.reason === "string") {
+    return { ok: false, reason: data.reason as AssignRefusal, cohortId: data.cohort_id ?? null };
+  }
+  return { ok: false, reason: "error", error: "unexpected response from assign_user_to_cohort" };
+}
 
 /**
- * Assign a user to an open cohort with fewer than COHORT_CAP members. If none
- * exists, create a new cohort named cohort_<timestamp> and add the user.
- *
- * Requires a service-role client to bypass RLS — meant for server actions or
- * /api routes only.
- *
- * Returns the cohort id the user ended up in.
+ * Seat a member. Fails closed: if anything can't be read, nobody is seated,
+ * the error is logged, and the result is { ok: false, reason: "error" }. It
+ * never throws, so callers can treat placement as best-effort.
  */
 export async function assignUserToCohort(
   admin: SupabaseClient,
   userId: string,
-): Promise<string> {
-  // Skip if user is already in a cohort.
-  const { data: existing } = await admin
-    .from("cohort_members")
-    .select("cohort_id")
-    .eq("user_id", userId)
-    .limit(1);
-  if (existing && existing.length > 0 && existing[0].cohort_id) {
-    return existing[0].cohort_id as string;
-  }
-
-  // Find an open cohort under cap. status='open' is the canonical flag; fall
-  // back to is_open for installs that haven't run 002 yet.
-  const { data: openCohorts } = await admin
-    .from("cohorts")
-    .select("id, status, is_open")
-    .or("status.eq.open,is_open.eq.true")
-    .order("created_at", { ascending: true });
-
-  let chosenId: string | null = null;
-  for (const c of openCohorts ?? []) {
-    const { count } = await admin
-      .from("cohort_members")
-      .select("user_id", { count: "exact", head: true })
-      .eq("cohort_id", c.id);
-    if ((count ?? 0) < COHORT_CAP) {
-      chosenId = c.id as string;
-      break;
+  opts: { cohortId?: string | null; via?: AssignVia; inviteToken?: string | null } = {},
+): Promise<AssignResult> {
+  const via = opts.via ?? "auto";
+  try {
+    const { data, error } = await admin.rpc("assign_user_to_cohort", {
+      p_user_id: userId,
+      p_cohort_id: opts.cohortId ?? null,
+      p_via: via,
+      p_invite_token: opts.inviteToken ?? null,
+    });
+    if (error) {
+      console.error("[cohorts] assign failed; member left unassigned:", { userId, via, error: error.message });
+      return { ok: false, reason: "error", error: error.message };
     }
-  }
-
-  if (!chosenId) {
-    const name = `cohort_${Date.now()}`;
-    const { data: created, error } = await admin
-      .from("cohorts")
-      .insert({ name, creator_id: userId, is_open: true, status: "open" })
-      .select("id")
-      .single();
-    if (error || !created) {
-      throw new Error(`cohort create failed: ${error?.message ?? "unknown"}`);
+    const result = fromRpc(data);
+    if (!result.ok && result.reason === "error") {
+      console.error("[cohorts] assign returned nothing usable; member left unassigned:", { userId, via, data });
     }
-    chosenId = created.id as string;
-    // The cohort trigger adds the creator as a member automatically, so we're done.
-    return chosenId;
+    return result;
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    console.error("[cohorts] assign threw; member left unassigned:", { userId, via, error: message });
+    return { ok: false, reason: "error", error: message };
   }
-
-  await admin
-    .from("cohort_members")
-    .upsert(
-      { user_id: userId, cohort_id: chosenId },
-      { onConflict: "user_id,cohort_id", ignoreDuplicates: true },
-    );
-
-  return chosenId;
 }
+
+/** Leaving ('left') or an admin removing someone ('removed'). They end up unassigned. */
+export async function removeUserFromCohort(
+  admin: SupabaseClient,
+  userId: string,
+  reason: "left" | "removed",
+): Promise<{ ok: true; removedFrom: string | null } | { ok: false; error: string }> {
+  const { data, error } = await admin.rpc("remove_user_from_cohort", { p_user_id: userId, p_reason: reason });
+  if (error) {
+    console.error("[cohorts] remove failed:", { userId, reason, error: error.message });
+    return { ok: false, error: error.message };
+  }
+  if (!data?.ok) return { ok: false, error: (data?.reason as string) ?? "remove failed" };
+  return { ok: true, removedFrom: (data.removed_from as string | null) ?? null };
+}
+
+export type RoomStatus = "open" | "invite_only" | "locked";
+export const ROOM_STATUSES: RoomStatus[] = ["open", "invite_only", "locked"];

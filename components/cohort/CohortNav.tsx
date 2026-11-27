@@ -6,7 +6,6 @@ import { TabPill } from "@/components/ui/TabPill";
 const ITEMS = [
   { href: "/cohort", label: "Room" },
   { href: "/cohort/browse", label: "Browse" },
-  { href: "/cohort/create", label: "Create" },
   { href: "/cohort/invite", label: "Invite" },
 ];
 
@@ -26,12 +25,12 @@ export default function CohortNav() {
       <div className="flex items-center gap-1.5 overflow-x-auto scroll-thin">
         {ITEMS.map((i) => {
           // "room" stays active on the index and on any scoped /cohort/[id] room,
-          // but not on the sibling static routes (browse/create/invite).
+          // but not on the sibling static routes (browse/invite).
           const active =
             i.href === "/cohort"
               ? pathname === "/cohort" ||
                 (pathname.startsWith("/cohort/") &&
-                  !["/cohort/browse", "/cohort/create", "/cohort/invite"].some(
+                  !["/cohort/browse", "/cohort/invite"].some(
                     (p) => pathname.startsWith(p),
                   ))
               : pathname === i.href;
