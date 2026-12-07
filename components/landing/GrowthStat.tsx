@@ -47,7 +47,11 @@ export default function GrowthStat({ footer }: { footer?: ReactNode }) {
           io.disconnect();
         }
       },
-      { threshold: 0.4 },
+      // Start once the card's top is a quarter of the way up the screen. Not a
+      // visible-fraction threshold: with the promises in its foot the card is
+      // ~1100px tall on a phone, so "40% visible" came late (a visitor read
+      // "1.0×") and never came at all on a screen under ~450px tall.
+      { rootMargin: "0px 0px -25% 0px" },
     );
     io.observe(el);
     return () => io.disconnect();
