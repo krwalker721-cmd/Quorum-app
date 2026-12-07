@@ -28,8 +28,25 @@ const SOLID_BUTTON = "linear-gradient(135deg, rgba(245,158,11,.95), rgba(245,158
 const BUTTON_GLOW =
   "0 0 0 1px rgba(245,158,11,.45), 0 10px 30px -10px rgba(245,158,11,.6), inset 0 1px 0 rgba(255,255,255,.25)";
 
-// The three-part promise from the retired onboarding's manifesto chapter.
-const PROMISE = ["Find your people", "Get real advice", "Build together"];
+// The three-part promise from the retired onboarding's manifesto chapter,
+// each with the mark of the part of Quorum that keeps it.
+const PROMISE: { title: string; desc: string; glyph: GlyphName }[] = [
+  {
+    title: "Find your people",
+    desc: "Twelve founders in one private room, the same people every week.",
+    glyph: "cohort",
+  },
+  {
+    title: "Get real advice",
+    desc: "Bring what's stuck and get honest answers, not applause.",
+    glyph: "pulse",
+  },
+  {
+    title: "Build together",
+    desc: "Find the people to build it with on the collab board.",
+    glyph: "collab",
+  },
+];
 
 // What founders bring to a cohort. Topics only: no invented people or results.
 const TOPICS = [
@@ -262,50 +279,49 @@ export default async function Landing({ waitlistOn }: { waitlistOn: boolean }) {
       </section>
 
       <main className="max-w-6xl mx-auto px-6 py-24 sm:py-32 space-y-28 sm:space-y-36">
-        {/* Why Quorum: the case that used to open onboarding, in its order:
-            the question, the proof, then the difference. */}
-        <Reveal>
-          <section className="text-center max-w-4xl mx-auto">
-            <Kicker>{"// why quorum"}</Kicker>
-            <p
-              className={`font-sans text-3xl sm:text-5xl font-semibold leading-[1.15] tracking-[-0.025em] ${s.gradientText} ${s.balance}`}
-            >
-              Have you ever wanted a room full of founders who have the same mindset as you — and
-              have already solved the problems you&rsquo;re about to face?
-            </p>
-          </section>
-        </Reveal>
-
-        {/* Attributed to Vistage because it's their claim, about their CEO peer
-            groups: no independent study behind a founder-wide number was found
-            (LAUNCH.md, Phase 4). */}
-        <Reveal>
-          <GrowthStat />
-        </Reveal>
-
-        <Reveal>
-          <section className="text-center">
-            <Kicker>{"// the difference"}</Kicker>
-            <h2
-              className={`font-sans text-3xl sm:text-5xl font-semibold tracking-[-0.03em] leading-[1.1] max-w-3xl mx-auto ${s.gradientText} ${s.balance}`}
-            >
-              This is what happens when founders stop figuring it out alone.
-            </h2>
-            <ul className="mt-9 flex flex-wrap justify-center gap-3">
-              {PROMISE.map((p) => (
-                <li
-                  key={p}
-                  className="rounded-full border border-white/10 bg-white/[0.03] px-5 py-2 text-sm text-text-primary"
+        {/* Why Quorum, in one section: the claim, the proof, then what Quorum
+            gives you. The stat is attributed to Vistage because it's their
+            claim, about their CEO peer groups: no independent study behind a
+            founder-wide number was found (LAUNCH.md, Phase 4). */}
+        <section>
+          <Reveal>
+            <SectionHeading
+              kicker="// why quorum"
+              title="Founders who stop figuring it out alone grow faster."
+            />
+          </Reveal>
+          <Reveal className="mt-12 block">
+            <GrowthStat
+              footer={
+                <ul
+                  className="grid sm:grid-cols-3 border-t sm:divide-x divide-y sm:divide-y-0"
+                  style={{
+                    borderColor: "rgba(245,158,11,.18)",
+                    background: "rgba(11,14,19,.35)",
+                  }}
                 >
-                  {p}
-                </li>
-              ))}
-            </ul>
-            <p className="mt-8 text-text-secondary">
-              You&rsquo;ll get there faster — with the right people around you.
-            </p>
-          </section>
-        </Reveal>
+                  {PROMISE.map((p) => (
+                    <li
+                      key={p.title}
+                      className="flex items-start gap-4 px-8 py-7 sm:px-9 sm:py-8"
+                      style={{ borderColor: "rgba(245,158,11,.12)" }}
+                    >
+                      <span className="shrink-0 -mt-1.5 -ml-1.5">
+                        <ProductGlyph name={p.glyph} />
+                      </span>
+                      <span>
+                        <span className="block text-text-primary font-medium">{p.title}</span>
+                        <span className="mt-1.5 block text-sm text-text-secondary leading-relaxed">
+                          {p.desc}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              }
+            />
+          </Reveal>
+        </section>
 
         {/* How it works */}
         <section>
